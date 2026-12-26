@@ -174,6 +174,7 @@ Pass `--experimental-acp-v2` to enable v1/v2 connection negotiation. Embedding
 hosts can use `NewProtocolServerWithRunner` with their existing process runner.
 Stable v1 remains the default. V2 currently exposes baseline in-memory sessions,
 asynchronous prompt acceptance/completion, streamed tools, one-operation
-permissions, cancellation, close, and replay. MCP setup, session configuration,
-command discovery, usage/thought projection, and durable session adoption across
-adapter restarts are not advertised in this experimental path.
+permissions, cancellation, close, and replay. It supports stdio/HTTP MCP setup,
+session configuration, and bounded agent-owned terminal streams with cancellation.
+Command discovery, usage/thought projection, background/interactive terminal
+controls, and durable adoption across restarts remain outside this path.
