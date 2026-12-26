@@ -78,6 +78,16 @@ func NewServerWithRunner(version string, runner commandbridge.Runner) *acp.Serve
 	return acp.NewServer(Info(version), commandbridge.New(*spec).Options()...)
 }
 
+// NewProtocolServerWithRunner enables experimental v2 negotiation alongside v1.
+// A nil runner uses the standalone fixed-argv provider process boundary.
+func NewProtocolServerWithRunner(version string, runner commandbridge.Runner) *acp.Server {
+	spec := CommandSpec()
+	if runner != nil {
+		spec.Runner = runner
+	}
+	return commandbridge.NewProtocolServer(Info(version), *spec)
+}
+
 func Options() []acp.Option {
 	return commandbridge.New(*CommandSpec()).Options()
 }
