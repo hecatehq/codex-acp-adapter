@@ -227,6 +227,40 @@ func TestRuntimeFlagsForwardInitializeClientCapabilities(t *testing.T) {
 	}
 }
 
+func TestV2RuntimeUsesCodexEnvironmentPolicy(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-codex-runtime")
+	t.Setenv("CODEX_HOME", "/tmp/codex-runtime-home")
+	t.Setenv("UNLISTED_AGENT_SECRET", "must-not-leak")
+	// The child runs the actual adapter entry point under the proxy's policy.
+	// No provider executable is needed to negotiate the connection.
+	t.Setenv("PATH", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	input := strings.NewReader(`{"jsonrpc":"2.0","id":"hello","method":"initialize","params":{"protocolVersion":2,"info":{"name":"editor","version":"1"},"capabilities":{}}}` + "\n")
+	code := Run([]string{
+		"--experimental-acp-v2", "--runtime-binary", os.Args[0], "--runtime-workdir", t.TempDir(),
+		"--runtime-arg=-test.run=^TestAppRuntimeHelper$", "--runtime-arg=--", "--runtime-arg=app-runtime-helper",
+		"--runtime-arg=require-codex-runtime-env", "--runtime-arg=serve-v2",
+	}, input, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("runtime failed with code %d: %s", code, stderr.String())
+	}
+	responses := decodeAppResponses(t, stdout.Bytes())
+	if len(responses) != 1 || string(responses[0].ID) != `"hello"` {
+		t.Fatalf("expected a single initialization response: %s", stdout.String())
+	}
+	var init struct {
+		ProtocolVersion int `json:"protocolVersion"`
+		Info            struct {
+			Name string `json:"name"`
+		} `json:"info"`
+		Capabilities map[string]json.RawMessage `json:"capabilities"`
+	}
+	decodeAppResult(t, responses[0], &init)
+	if init.ProtocolVersion != 2 || init.Info.Name != "codex-acp-adapter" || init.Capabilities["session"] == nil {
+		t.Fatalf("unexpected runtime initialization: %s", stdout.String())
+	}
+}
+
 func TestRuntimeFlagsInheritCodexEnvironmentPolicy(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-codex-runtime")
 	t.Setenv("CODEX_HOME", "/tmp/codex-runtime-home")
@@ -503,6 +537,9 @@ func TestAppRuntimeHelper(t *testing.T) {
 			fmt.Fprint(os.Stderr, "UNLISTED_AGENT_SECRET leaked\n")
 			os.Exit(9)
 		}
+	}
+	if hasArg(os.Args, "serve-v2") {
+		os.Exit(Run([]string{"--experimental-acp-v2"}, os.Stdin, os.Stdout, os.Stderr))
 	}
 	decoder := json.NewDecoder(os.Stdin)
 	encoder := json.NewEncoder(os.Stdout)

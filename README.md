@@ -174,7 +174,14 @@ Pass `--experimental-acp-v2` to enable v1/v2 connection negotiation. Embedding
 hosts can use `NewProtocolServerWithRunner` with their existing process runner.
 Stable v1 remains the default. The native command bridge follows the
 [ACP v2 migration guide](https://agentclientprotocol.com/protocol/v2/migration)
-at schema v2.0.0-beta.9. Explicit runtime proxies keep their existing transport.
+at schema v2.0.0-beta.9.
+
+With `--runtime-binary` and `--runtime-workdir`, the same opt-in flag lets a
+trusted ACP runtime negotiate directly with the client. The runtime receives
+the Codex environment allowlist and the client's ACP messages, including
+credentials in MCP configuration. Enable v2 on the runtime as needed.
+Permission requests and updates can arrive after a prompt response.
+Without the flag, the existing v1 runtime bridge is unchanged.
 
 - List, rename, close, resume, replay and delete sessions within the server
   lifetime. A prompt response acknowledges insertion. Wait for an idle state
