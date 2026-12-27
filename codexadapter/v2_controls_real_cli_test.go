@@ -66,7 +66,6 @@ func TestRealV2MCPAndTerminalSmoke(t *testing.T) {
 	deadline := time.Now().Add(4 * time.Minute)
 	idle := false
 	for time.Now().Before(deadline) && !idle {
-		replies = c.Request("state", "session/resume", map[string]any{"sessionId": session.ID, "cwd": cwd, "mcpServers": servers}, time.Minute)
 		for _, r := range replies {
 			if r.Error != nil {
 				t.Fatal(r.Error)
@@ -89,7 +88,8 @@ func TestRealV2MCPAndTerminalSmoke(t *testing.T) {
 			}
 		}
 		if !idle {
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(200 * time.Millisecond)
+			replies = c.Request("sync", "session/list", map[string]any{}, time.Minute)
 		}
 	}
 	if !idle || terminalUpdates < 2 {

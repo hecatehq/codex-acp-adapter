@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,21 +27,28 @@ func TestRealV2CLISmoke(t *testing.T) {
 	if replies[len(replies)-1].Error != nil {
 		t.Fatal(replies[len(replies)-1].Error)
 	}
+	replies = client.Request("status", "auth/status", map[string]any{}, time.Minute)
+	var status struct{ State string }
+	replies[len(replies)-1].ResultInto(t, &status)
+	if status.State != "authenticated" {
+		t.Fatalf("expected authenticated provider, got %q", status.State)
+	}
 	cwd := t.TempDir()
-	replies = client.Request("new", "session/new", map[string]any{"cwd": cwd}, time.Minute)
+	system := map[string]any{"mode": "append", "content": []any{map[string]string{"type": "text", "text": "For this smoke test, the verification word is ACPCHECK. Reply only with the verification word."}}}
+	replies = client.Request("new", "session/new", map[string]any{"cwd": cwd, "systemPrompt": system}, time.Minute)
 	var session struct {
 		ID string `json:"sessionId"`
 	}
 	replies[len(replies)-1].ResultInto(t, &session)
 	for i := 0; i < 2; i++ {
-		replies = client.Request(fmt.Sprint("prompt", i), "session/prompt", map[string]any{"sessionId": session.ID, "prompt": []any{map[string]any{"type": "text", "text": "Reply with one brief sentence confirming this ACP v2 smoke test. Do not inspect files, use tools, or run commands."}}}, time.Minute)
+		replies = client.Request(fmt.Sprint("prompt", i), "session/prompt", map[string]any{"sessionId": session.ID, "prompt": []any{map[string]any{"type": "text", "text": "Return the verification word from your instructions. Do not inspect files, use tools, or run commands."}}}, time.Minute)
 		if replies[len(replies)-1].Error != nil {
 			t.Fatal(replies[len(replies)-1].Error)
 		}
 		deadline := time.Now().Add(4 * time.Minute)
-		idle, output := false, false
+		idle := false
+		var output strings.Builder
 		for time.Now().Before(deadline) && !idle {
-			replies = client.Request("state", "session/resume", map[string]any{"sessionId": session.ID, "cwd": cwd}, time.Minute)
 			for _, r := range replies {
 				if r.Error != nil {
 					t.Fatal(r.Error)
@@ -60,7 +68,7 @@ func TestRealV2CLISmoke(t *testing.T) {
 				}
 				_ = json.Unmarshal(r.Params, &p)
 				if p.Update.Kind == "agent_message_chunk" && p.Update.Content.Text != "" {
-					output = true
+					output.WriteString(p.Update.Content.Text)
 				}
 				if p.Update.State == "idle" {
 					if p.Update.StopReason != "end_turn" {
@@ -70,11 +78,12 @@ func TestRealV2CLISmoke(t *testing.T) {
 				}
 			}
 			if !idle {
-				time.Sleep(100 * time.Millisecond)
+				time.Sleep(200 * time.Millisecond)
+				replies = client.Request("sync", "session/list", map[string]any{}, time.Minute)
 			}
 		}
-		if !idle || !output {
-			t.Fatalf("v2 smoke idle=%v output=%v", idle, output)
+		if !idle || !strings.Contains(output.String(), "ACPCHECK") {
+			t.Fatalf("v2 smoke idle=%v, verification word present=%v", idle, strings.Contains(output.String(), "ACPCHECK"))
 		}
 	}
 	client.Request("close", "session/close", map[string]any{"sessionId": session.ID}, time.Minute)

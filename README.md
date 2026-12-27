@@ -172,9 +172,26 @@ preserve or deliberately replace.
 
 Pass `--experimental-acp-v2` to enable v1/v2 connection negotiation. Embedding
 hosts can use `NewProtocolServerWithRunner` with their existing process runner.
-Stable v1 remains the default. V2 currently exposes baseline in-memory sessions,
-asynchronous prompt acceptance/completion, streamed tools, one-operation
-permissions, cancellation, close, and replay. It supports stdio/HTTP MCP setup,
-session configuration, and bounded agent-owned terminal streams with cancellation.
-Command discovery, usage/thought projection, background/interactive terminal
-controls, and durable adoption across restarts remain outside this path.
+Stable v1 remains the default. The native command bridge follows the
+[ACP v2 migration guide](https://agentclientprotocol.com/protocol/v2/migration)
+at schema v2.0.0-beta.9. Explicit runtime proxies keep their existing transport.
+
+- List, rename, close, resume, replay and delete sessions within the server
+  lifetime. A prompt response acknowledges insertion. Wait for an idle state
+  update to determine its outcome.
+- Configure additional directories, stdio and HTTP MCP servers, options and
+  text system instructions. Codex supports append through developer instructions.
+  The typed catalog includes `/review` and `/init`.
+- Follow streamed messages, provider-reported thoughts, Codex todo and
+  plan snapshots, usage
+  when a context window is available, tool updates and one-operation permissions.
+  Stop a running provider through its cancellable wrapper tool or display
+  terminal. Terminal input and independent control of provider-internal jobs
+  are unavailable.
+- Use `auth/login` with `agent-login`, `auth/logout` or read `auth/status`.
+  Only the sign-in state is returned. Unrecognized or truncated status output
+  produces `unknown`.
+
+Run `make real-cli-smoke-v2` with a signed-in CLI to exercise read-only auth
+status, two instructed turns and an isolated MCP echo tool. This makes live
+provider requests and uses temporary workspaces.

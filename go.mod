@@ -12,7 +12,7 @@ require (
 )
 
 require (
-	github.com/hecatehq/acp-adapter-kit v0.4.1-0.20261226193948-f78dcb75c102
+	github.com/hecatehq/acp-adapter-kit v0.4.1-0.20261227040243-ebace9583c59
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
 )
