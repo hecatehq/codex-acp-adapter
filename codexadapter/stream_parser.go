@@ -82,10 +82,20 @@ func mapCodexStreamEvent(event map[string]any) (commandbridge.JSONLMapping, erro
 				Events: []commandbridge.StreamEvent{commandbridge.AgentThoughtChunk(firstString(params, "item_id", "itemId", "id"), text)},
 			}, nil
 		}
-	case "item/started":
-		return mapCodexItemStarted(mapValue(params["item"])), nil
-	case "item/completed":
-		return mapCodexItemCompleted(mapValue(params["item"])), nil
+	case "turn/plan/updated":
+		return codexPlan(params["plan"]), nil
+	case "item/started", "item/updated", "item/completed":
+		item := mapValue(params["item"])
+		if codexItemType(item) == "todo_list" {
+			return codexPlan(item["items"]), nil
+		}
+		if method == "item/completed" {
+			return mapCodexItemCompleted(item), nil
+		}
+		if method == "item/updated" {
+			return commandbridge.JSONLMapping{}, nil
+		}
+		return mapCodexItemStarted(item), nil
 	case "turn/completed":
 		return mapCodexTurnCompleted(params), nil
 	}
@@ -96,6 +106,42 @@ func mapCodexStreamEvent(event map[string]any) (commandbridge.JSONLMapping, erro
 		}, nil
 	}
 	return commandbridge.JSONLMapping{}, nil
+}
+
+// The exec JSONL todo list uses completed flags. The structured turn
+// event instead reports a step status. Both are complete plan snapshots.
+func codexPlan(value any) commandbridge.JSONLMapping {
+	rows, ok := value.([]any)
+	if !ok {
+		return commandbridge.JSONLMapping{}
+	}
+	entries := make([]any, 0, len(rows))
+	for _, row := range rows {
+		step := mapValue(row)
+		content := firstString(step, "step", "text")
+		if content == "" {
+			return commandbridge.JSONLMapping{}
+		}
+		status := firstString(step, "status")
+		switch status {
+		case "inProgress", "in_progress":
+			status = "in_progress"
+		case "completed", "pending":
+		case "":
+			done, ok := step["completed"].(bool)
+			if !ok {
+				return commandbridge.JSONLMapping{}
+			}
+			status = "pending"
+			if done {
+				status = "completed"
+			}
+		default:
+			return commandbridge.JSONLMapping{}
+		}
+		entries = append(entries, map[string]any{"content": content, "priority": "medium", "status": status})
+	}
+	return commandbridge.JSONLMapping{Events: []commandbridge.StreamEvent{{Update: map[string]any{"sessionUpdate": "plan", "entries": entries}}}}
 }
 
 func mapCodexItemStarted(item map[string]any) commandbridge.JSONLMapping {

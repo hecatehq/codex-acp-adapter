@@ -5,6 +5,7 @@ package codexadapter
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -99,6 +100,10 @@ func CommandSpec() *commandbridge.Spec {
 		AuthMethods:       AuthMethods(),
 		IncludeTranscript: true,
 		BuildPrompt:       PromptCommand,
+		SystemPrompt:      true,
+
+		BuildAuthStatus:   authStatusCommand,
+		ParseAuthStatus:   parseAuthStatus,
 		BuildAuthenticate: AuthenticateCommand,
 		BuildLogout:       LogoutCommand,
 		AuthRequired:      CommandAuthRequired,
@@ -238,12 +243,12 @@ func PromptCommand(session commandbridge.Session, params runtimeacp.PromptParams
 	if effort := selectedConfig(session, "reasoning_effort"); effort != "" {
 		args = append(args, "--config", fmt.Sprintf("model_reasoning_effort=%q", effort))
 	}
-	mcpArgs, err := codexMCPConfigArgs(session.MCPServers)
+	options, err := codexSessionArgs(session)
 	if err != nil {
 		return adapterprocess.Spec{}, err
 	}
-	args = append(args, mcpArgs...)
-	args = append(args, text)
+	args = append(args, options...)
+	args = appendCodexPrompt(args, text)
 	return adapterprocess.Spec{
 		Command: "codex",
 		Args:    args,
@@ -253,32 +258,53 @@ func PromptCommand(session commandbridge.Session, params runtimeacp.PromptParams
 }
 
 func LogoutCommand() (adapterprocess.Spec, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return adapterprocess.Spec{}, err
-	}
-	return adapterprocess.Spec{
-		Command: "codex",
-		Args:    []string{"logout"},
-		Dir:     dir,
-		Env:     codexProcessEnv(),
-	}, nil
+	return authCommand("logout")
 }
 
 func AuthenticateCommand(methodID string) (adapterprocess.Spec, error) {
 	if strings.TrimSpace(methodID) != authMethodAgentLogin {
 		return adapterprocess.Spec{}, fmt.Errorf("unsupported auth method %q", methodID)
 	}
+	return authCommand("login")
+}
+
+func authCommand(args ...string) (adapterprocess.Spec, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return adapterprocess.Spec{}, err
 	}
 	return adapterprocess.Spec{
 		Command: "codex",
-		Args:    []string{"login"},
+		Args:    args,
 		Dir:     dir,
 		Env:     codexProcessEnv(),
 	}, nil
+}
+
+func authStatusCommand() (adapterprocess.Spec, error) {
+	spec, err := authCommand("login", "status")
+	spec.StdoutLimit, spec.StderrLimit = 16<<10, 16<<10
+	return spec, err
+}
+
+// Only expose ACP states. Provider status output may contain account details.
+func parseAuthStatus(result adapterprocess.Result, err error) string {
+	if result.StdoutTruncated || result.StderrTruncated {
+		return "unknown"
+	}
+	var exit *adapterprocess.ExitError
+	for _, output := range [][]byte{result.Stdout, result.Stderr} {
+		for _, line := range strings.Split(string(output), "\n") {
+			line = strings.TrimSpace(line)
+			if err == nil && (line == "Logged in" || strings.HasPrefix(line, "Logged in using ") || strings.HasPrefix(line, "Logged in with ")) {
+				return "authenticated"
+			}
+			if line == "Not logged in" && errors.As(err, &exit) && exit.Code == 1 {
+				return "unauthenticated"
+			}
+		}
+	}
+	return "unknown"
 }
 
 func CommandAuthRequired(result adapterprocess.Result, err error) bool {
@@ -325,13 +351,13 @@ func codexReviewCommand(session commandbridge.Session, instructions string) (ada
 	if effort := selectedConfig(session, "reasoning_effort"); effort != "" {
 		args = append(args, "--config", fmt.Sprintf("model_reasoning_effort=%q", effort))
 	}
-	mcpArgs, err := codexMCPConfigArgs(session.MCPServers)
+	options, err := codexSessionArgs(session)
 	if err != nil {
 		return adapterprocess.Spec{}, err
 	}
-	args = append(args, mcpArgs...)
+	args = append(args, options...)
 	if instructions = strings.TrimSpace(instructions); instructions != "" {
-		args = append(args, instructions)
+		args = appendCodexPrompt(args, instructions)
 	}
 	return adapterprocess.Spec{
 		Command: "codex",
@@ -339,6 +365,29 @@ func codexReviewCommand(session commandbridge.Session, instructions string) (ada
 		Dir:     session.CWD,
 		Env:     codexProcessEnv(),
 	}, nil
+}
+
+func codexSessionArgs(session commandbridge.Session) ([]string, error) {
+	args, err := codexMCPConfigArgs(session.MCPServers)
+	if err != nil {
+		return nil, err
+	}
+	switch session.SystemPromptMode {
+	case "append":
+		args = append(args, "--config", "developer_instructions="+tomlString(session.SystemPrompt))
+	case "":
+	default:
+		return nil, fmt.Errorf("unsupported system prompt mode")
+	}
+	return args, nil
+}
+
+func appendCodexPrompt(args []string, text string) []string {
+	// The prompt must never become another CLI option.
+	if strings.HasPrefix(text, "-") {
+		args = append(args, "--")
+	}
+	return append(args, text)
 }
 
 func appendCodexApprovalArgs(args []string, session commandbridge.Session) ([]string, bool) {
