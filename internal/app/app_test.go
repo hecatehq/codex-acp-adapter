@@ -42,7 +42,7 @@ func TestVersionCommand(t *testing.T) {
 func TestNoArgsStartsACPStdio(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}` + "\n")
+	input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}` + "\n")
 
 	code := Run(nil, input, &stdout, &stderr)
 	if code != 0 {
@@ -336,7 +336,7 @@ func TestCommandBridgeRunsCodexExecWithConfigOptions(t *testing.T) {
 		return adapterprocess.Result{Stdout: []byte("codex answer")}, nil
 	})
 
-	code := adaptercli.Run(nil, spec)
+	code := runNativeV1(t, spec, &stdout)
 	if code != 0 {
 		t.Fatalf("Run returned %d, want 0; stderr=%q stdout=%q", code, stderr.String(), stdout.String())
 	}
@@ -436,7 +436,7 @@ func TestCommandBridgeRunsCodexLogout(t *testing.T) {
 		return adapterprocess.Result{Stdout: []byte("logged out\n")}, nil
 	})
 
-	code := adaptercli.Run(nil, spec)
+	code := runNativeV1(t, spec, &stdout)
 	if code != 0 {
 		t.Fatalf("Run returned %d, want 0; stderr=%q stdout=%q", code, stderr.String(), stdout.String())
 	}
@@ -465,7 +465,7 @@ func TestCommandBridgeRunsCodexAuthenticate(t *testing.T) {
 		return adapterprocess.Result{Stdout: []byte("logged in\n")}, nil
 	})
 
-	code := adaptercli.Run(nil, spec)
+	code := runNativeV1(t, spec, &stdout)
 	if code != 0 {
 		t.Fatalf("Run returned %d, want 0; stderr=%q stdout=%q", code, stderr.String(), stdout.String())
 	}
@@ -926,4 +926,52 @@ func (s *appTranscript) Write(p []byte) (int, error) {
 		s.done <- struct{}{}
 	}
 	return n, err
+}
+
+// Native command requests exercise the actual v1 initialization path.
+func runNativeV1(t *testing.T, spec adaptercli.Spec, stdout *bytes.Buffer) int {
+	t.Helper()
+	init := strings.NewReader(`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}` + "\n")
+	spec.Stdin = io.MultiReader(init, spec.Stdin)
+	code := adaptercli.Run(nil, spec)
+	line, err := stdout.ReadBytes('\n')
+	var reply struct{ Result struct{ ProtocolVersion int } }
+	if err != nil || json.Unmarshal(line, &reply) != nil || reply.Result.ProtocolVersion != 1 {
+		t.Fatalf("v1 initialization failed: %s (%v)", line, err)
+	}
+	return code
+}
+
+func TestNativeProtocolNegotiation(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		args          []string
+		request, want int
+	}{
+		{"v1 client", nil, 1, 1},
+		{"v2 client", nil, 2, 2},
+		{"newer client", nil, 3, 2},
+		{"v1 override", []string{"--experimental-acp-v2=false"}, 2, 1},
+		{"existing v2 flag", []string{"--experimental-acp-v2"}, 2, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var out, diagnostics bytes.Buffer
+			init := fmt.Sprintf(`{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":%d,"info":{"name":"editor","version":"test"}}}`+"\n", test.request)
+			if code := Run(test.args, strings.NewReader(init), &out, &diagnostics); code != 0 {
+				t.Fatal(diagnostics.String())
+			}
+			var reply struct {
+				Result struct {
+					ProtocolVersion int
+					Info, AgentInfo *struct{ Name string }
+				}
+			}
+			if err := json.Unmarshal(out.Bytes(), &reply); err != nil || reply.Result.ProtocolVersion != test.want {
+				t.Fatalf("initialize: %s (%v)", out.String(), err)
+			}
+			if test.want == 2 && (reply.Result.Info == nil || reply.Result.Info.Name != Name || reply.Result.AgentInfo != nil) || test.want == 1 && (reply.Result.AgentInfo == nil || reply.Result.AgentInfo.Name != Name || reply.Result.Info != nil) {
+				t.Fatalf("wrong version-specific identity: %s", out.String())
+			}
+		})
+	}
 }
