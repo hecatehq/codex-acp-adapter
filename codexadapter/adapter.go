@@ -31,11 +31,12 @@ const authMethodAgentLogin = "agent-login"
 
 func NewCLISpec(version string, stdin io.Reader, stdout io.Writer, stderr io.Writer) adaptercli.Spec {
 	return adaptercli.Spec{
-		Info:   Info(version),
-		Short:  "ACP adapter for Codex-compatible coding agents",
-		Stdin:  stdin,
-		Stdout: stdout,
-		Stderr: stderr,
+		NegotiateCommand: true,
+		Info:             Info(version),
+		Short:            "ACP adapter for Codex-compatible coding agents",
+		Stdin:            stdin,
+		Stdout:           stdout,
+		Stderr:           stderr,
 		Runtime: adaptercli.RuntimeSpec{
 			InheritEnv: RuntimeEnv(),
 		},

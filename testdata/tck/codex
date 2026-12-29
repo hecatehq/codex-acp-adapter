@@ -1,0 +1,11 @@
+#!/bin/sh
+# Isolated Codex stand-in for the upstream ACP compatibility suite.
+case "$1" in
+  login) echo 'Logged in using fixture' ;;
+  exec)
+    /bin/sleep 0.25
+    echo '{"type":"item.completed","item":{"type":"agent_message","text":"OK"}}'
+    echo '{"type":"turn.completed","usage":{"input_tokens":2,"output_tokens":1}}'
+    ;;
+  *) exit 1 ;;
+esac

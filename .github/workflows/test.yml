@@ -14,3 +14,19 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make release-check
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - name: Run upstream ACP v2 compatibility tests
+        timeout-minutes: 12
+        run: |
+          mkdir -p "$RUNNER_TEMP/tck-home"
+          uvx --from git+https://github.com/agentclientprotocol/acp-tck@9ac481c8f418471fe53cc3305990cba219f8345c acp-tck \
+            --protocol-version 2 --timeout 10 --test-timeout 60 \
+            --report-json "$RUNNER_TEMP/tck.json" \
+            -- env -i HOME="$RUNNER_TEMP/tck-home" XDG_CONFIG_HOME="$RUNNER_TEMP/tck-home/.config" PATH="$PWD/testdata/tck" "$PWD/bin/codex-acp-adapter"
+          # The TCK exits successfully even when advisory cases fail.
+          jq -e '.protocol_version == 2 and .verdict.conformant and
+            any(.requirements[]; .status == "PASS" and .tier == "MANDATORY") and
+            all(.requirements[]; .status != "FAIL")' "$RUNNER_TEMP/tck.json"
